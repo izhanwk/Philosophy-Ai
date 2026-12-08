@@ -139,7 +139,7 @@ export async function POST(req: NextRequest) {
 
         try {
           const result = await openai.responses.create({
-            model: "gpt-5-mini",
+            model: "gpt-6.1-terra",
             stream: true,
             input: [
               { role: "system", content: systemInstruction },
