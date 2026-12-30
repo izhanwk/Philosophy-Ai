@@ -1,6 +1,7 @@
 "use client";
+import { useHydrated } from "@/lib/useHydrated";
 import React, { useEffect, useRef, useState } from "react";
-import { resetPassword } from "@philosophy/api-client";
+import { getApiErrorResponse, resetPassword } from "@philosophy/api-client";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Alert } from "../Components/Alert";
 import { useRouteTransition } from "../Components/RouteTransitionProvider";
@@ -11,10 +12,18 @@ type AlertInfo = {
 };
 
 export default function ResetClient() {
+  const guard = useSearchParams().get("guard");
+  return useHydrated() ? <ResetForm key={guard} guard={guard} /> : null;
+}
+
+function ResetForm({ guard }: { guard: string | null }) {
   const router = useRouter();
   const { push } = useRouteTransition();
-  const searchParams = useSearchParams();
-  const [email, setEmail] = useState<string | null>(null);
+  const [email] = useState(() =>
+    guard && guard === sessionStorage.getItem("resetGuard")
+      ? sessionStorage.getItem("resetEmail")
+      : null,
+  );
   const [alertInfo, setAlertInfo] = useState<AlertInfo | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [otpValues, setOtpValues] = useState<string[]>([
@@ -31,33 +40,8 @@ export default function ResetClient() {
   const inputRefs = useRef<Array<HTMLInputElement | null>>([]);
 
   useEffect(() => {
-    const guardFromUrl = searchParams.get("guard");
-    const guardFromSession =
-      typeof window !== "undefined"
-        ? sessionStorage.getItem("resetGuard")
-        : null;
-
-    if (
-      !guardFromUrl ||
-      !guardFromSession ||
-      guardFromUrl !== guardFromSession
-    ) {
-      push(router, "/login");
-      return;
-    }
-
-    const storedEmail =
-      typeof window !== "undefined"
-        ? sessionStorage.getItem("resetEmail")
-        : null;
-
-    if (!storedEmail) {
-      push(router, "/login");
-      return;
-    }
-
-    setEmail(storedEmail);
-  }, [push, router, searchParams]);
+    if (!email) push(router, "/login");
+  }, [email, push, router]);
 
   const handleChange = (index: number, value: string): void => {
     const numericValue = value.replace(/[^0-9]/g, "");
@@ -189,8 +173,9 @@ export default function ResetClient() {
       sessionStorage.removeItem("resetGuard");
       sessionStorage.removeItem("resetEmail");
       setTimeout(() => push(router, "/login"), 1200);
-    } catch (err: any) {
-      if (err.response.status === 429) {
+    } catch (err) {
+      const response = getApiErrorResponse(err);
+      if (response?.status === 429) {
         setAlertInfo({
           variant: "error",
           message: "Too many tries. Try again later",
@@ -198,7 +183,7 @@ export default function ResetClient() {
         return;
       }
       const apiMessage =
-        err?.response?.data?.error || "Invalid or expired OTP.";
+        response?.data?.error || "Invalid or expired OTP.";
       setAlertInfo({ variant: "error", message: apiMessage });
       setOtpValues(["", "", "", "", "", ""]);
       inputRefs.current[0]?.focus();

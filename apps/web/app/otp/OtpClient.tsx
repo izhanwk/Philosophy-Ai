@@ -1,28 +1,31 @@
 "use client";
+import { useHydrated } from "@/lib/useHydrated";
 import React, { useEffect, useRef, useState } from "react";
-import { requestRegistrationCode, verifyOtp, type RegistrationData } from "@philosophy/api-client";
+import { getApiErrorResponse, requestRegistrationCode, verifyOtp, type RegistrationData } from "@philosophy/api-client";
 import { Alert } from "../Components/Alert";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useRouteTransition } from "../Components/RouteTransitionProvider";
 
 export default function OtpClient() {
+  const guard = useSearchParams().get("guard");
+  return useHydrated() ? <OtpForm key={guard} guard={guard} /> : null;
+}
+
+function OtpForm({ guard }: { guard: string | null }) {
   const router = useRouter();
   const { push, replace } = useRouteTransition();
-  const searchParams = useSearchParams();
-  const [registrationData, setRegistrationData] = useState<RegistrationData | null>(null);
-
-  useEffect(() => {
-    const stored = localStorage.getItem("Register");
-    if (stored) {
-      try {
-        setRegistrationData(JSON.parse(stored));
-      } catch (err) {
-        setRegistrationData(null);
-      }
+  const [isAuthorized] = useState(
+    () => Boolean(guard && guard === sessionStorage.getItem("otpAccessGuard")),
+  );
+  const [registrationData] = useState<RegistrationData | null>(() => {
+    if (!isAuthorized) return null;
+    try {
+      const stored = localStorage.getItem("Register");
+      return stored ? JSON.parse(stored) : null;
+    } catch {
+      return null;
     }
-  }, []);
-
-  const [isAuthorized, setIsAuthorized] = useState(false);
+  });
   const [isVerifying, setIsVerifying] = useState<boolean>(false);
   const [isResending, setIsResending] = useState<boolean>(false);
   const [error, setError] = useState<string>("");
@@ -34,15 +37,8 @@ export default function OtpClient() {
   const inputRefs = useRef<Array<HTMLInputElement | null>>([]);
 
   useEffect(() => {
-    const guardFromUrl = searchParams.get("guard");
-    const guardFromSession =
-      typeof window !== "undefined" ? sessionStorage.getItem("otpAccessGuard") : null;
-    if (!guardFromUrl || !guardFromSession || guardFromUrl !== guardFromSession) {
-      push(router, "/signup");
-      return;
-    }
-    setIsAuthorized(true);
-  }, [push, router, searchParams]);
+    if (!isAuthorized) push(router, "/signup");
+  }, [isAuthorized, push, router]);
 
   const handleChange = (index: number, value: string): void => {
     const numericValue = value.replace(/[^0-9]/g, "");
@@ -123,10 +119,11 @@ export default function OtpClient() {
       seterrorBox(false);
       setSuccess("Verified! Redirecting to login...");
       push(router, "/login");
-    } catch (err: any) {
+    } catch (err) {
+      const response = getApiErrorResponse(err);
       setOtpValues(["", "", "", "", "", ""]);
       inputRefs.current[0]?.focus();
-      if (err.response.status === 429) { setmessage("Too many tries. Try again later"); seterrorBox(true); return; }
+      if (response?.status === 429) { setmessage("Too many tries. Try again later"); seterrorBox(true); return; }
       seterrorBox(true);
       setmessage("Invalid or expired code");
     } finally {
@@ -144,9 +141,10 @@ export default function OtpClient() {
       setSuccess("A new code has been sent!");
       setOtpValues(["", "", "", "", "", ""]);
       inputRefs.current[0]?.focus();
-    } catch (err: any) {
-      if (err.response.status === 429) { seterrorBox(true); setmessage("Too many OTP requests. Please try again later."); }
-      if (err.response.status === 409) { seterrorBox(true); setmessage("Email already registered. Please login instead."); }
+    } catch (err) {
+      const response = getApiErrorResponse(err);
+      if (response?.status === 429) { seterrorBox(true); setmessage("Too many OTP requests. Please try again later."); }
+      if (response?.status === 409) { seterrorBox(true); setmessage("Email already registered. Please login instead."); }
     } finally {
       setIsResending(false);
       setSuccess("");

@@ -1,5 +1,3 @@
-import { NextRequest } from "next/server";
-
-export async function GET(params: NextRequest) {
+export async function GET() {
   return Response.json({ message: "Success" }, { status: 200 });
 }

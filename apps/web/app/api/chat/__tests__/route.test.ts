@@ -8,6 +8,7 @@ const getCurrentUserFromRequestMock = jest.fn();
 const openAiCreateMock = jest.fn();
 
 const prismaMock = {
+  $transaction: jest.fn((operations: Promise<unknown>[]) => Promise.all(operations)),
   chatmessages: {
     count: jest.fn(),
     create: jest.fn(),
@@ -69,7 +70,6 @@ describe("POST /api/chat", () => {
       .mockResolvedValueOnce({ id: 100 })
       .mockResolvedValueOnce({ id: 101 });
     prismaMock.chatmessages.findMany.mockResolvedValue([
-      { role: "user", content: "Now add 20 into it" },
       { role: "assistant", content: "It equals 4." },
       { role: "user", content: "What does 2 + 2 equal?" },
     ]);
@@ -93,7 +93,7 @@ describe("POST /api/chat", () => {
 
     expect(openAiCreateMock).toHaveBeenCalledWith(
       expect.objectContaining({
-        model: "gpt-5-mini",
+        model: "gpt-6.1-terra",
         stream: true,
         input: [
           expect.objectContaining({ role: "system" }),
@@ -103,13 +103,13 @@ describe("POST /api/chat", () => {
         ],
       }),
     );
+    expect(prismaMock.$transaction).toHaveBeenCalledWith([expect.any(Promise), expect.any(Promise)]);
     expect(prismaMock.chatmessages.create).toHaveBeenLastCalledWith({
       data: {
         chat_id: 15,
         role: "assistant",
         content: "It is 24.",
       },
-      select: { id: true },
     });
   });
 });

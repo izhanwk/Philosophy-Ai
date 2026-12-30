@@ -58,10 +58,11 @@ describe("GET /api/billing/status", () => {
   });
 
   it("returns Pro limits for an active subscriber", async () => {
+    const periodEnd = new Date(Date.now() + 24 * 60 * 60 * 1000);
     getCurrentUserFromRequestMock.mockResolvedValue({
       idusers: 5,
       subscription_status: "active",
-      subscription_current_period_end: new Date("2026-05-01T00:00:00.000Z"),
+      subscription_current_period_end: periodEnd,
     });
     prismaMock.chatmessages.count.mockResolvedValue(20);
 
@@ -75,6 +76,6 @@ describe("GET /api/billing/status", () => {
     expect(body.hasActiveSubscription).toBe(true);
     expect(body.dailyLimit).toBe(100);
     expect(body.remainingMessages).toBe(80);
-    expect(body.currentPeriodEnd).toBe("2026-05-01T00:00:00.000Z");
+    expect(body.currentPeriodEnd).toBe(periodEnd.toISOString());
   });
 });

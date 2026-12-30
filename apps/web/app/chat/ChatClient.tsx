@@ -30,6 +30,23 @@ type Message = {
 
 const BILLING_BANNER_DISMISS_KEY = "chat-billing-banner-dismissed";
 
+const formatTime = (date: Date) => {
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+};
+
+const fetchMessagesPage = async (philosopherId: string, cursor?: string | null) => {
+  if (!philosopherId) {
+    return;
+  }
+
+  try {
+    return await getChatHistory(philosopherId, cursor);
+  } catch (error) {
+    console.error("Failed to load chat history", error);
+  }
+};
+
 function ChatClient({ desktopHeader }: { desktopHeader: React.ReactNode }) {
   const [philosophers, setPhilosophers] = useState<Philosopher[]>([]);
   const [loading, setLoading] = useState(true);
@@ -52,7 +69,7 @@ function ChatClient({ desktopHeader }: { desktopHeader: React.ReactNode }) {
     useState(false);
   const [limitNotice, setLimitNotice] = useState<string | null>(null);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
-  const [glow, setGlow] = useState(false);
+  const composer = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const shouldScrollToBottomRef = useRef(false);
   const shouldSnapToBottomRef = useRef(false);
@@ -63,11 +80,6 @@ function ChatClient({ desktopHeader }: { desktopHeader: React.ReactNode }) {
     pending: boolean;
   } | null>(null);
 
-  const formatTime = (date: Date) => {
-    const pad = (value: number) => String(value).padStart(2, "0");
-    return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
-  };
-
   //scrolling
   const scrollMessagesToBottom = (behavior: ScrollBehavior = "smooth") => {
     const container = messagesContainerRef.current;
@@ -77,25 +89,18 @@ function ChatClient({ desktopHeader }: { desktopHeader: React.ReactNode }) {
     container.scrollTo({ top: container.scrollHeight, behavior });
   };
 
-  const fetchMessagesPage = async (cursor?: string | null) => {
-    if (!philosopherId) {
-      return;
-    }
-
-    try {
-      return await getChatHistory(philosopherId, cursor);
-    } catch (error) {
-      console.error("Failed to load chat history", error);
-    }
-  };
-
-  const loadBillingStatus = async () => {
-    try {
-      setBillingStatus(await getBillingStatus());
-    } catch (error) {
-      console.error("Failed to load billing status", error);
-    }
-  };
+  const loadBillingStatus = () =>
+    getBillingStatus()
+      .then((status) => {
+        setBillingStatus(status);
+        if (status.hasActiveSubscription) {
+          sessionStorage.removeItem(BILLING_BANNER_DISMISS_KEY);
+        }
+        setIsBillingBannerDismissed(
+          sessionStorage.getItem(BILLING_BANNER_DISMISS_KEY) === "true",
+        );
+      })
+      .catch((error) => console.error("Failed to load billing status", error));
 
   const openBilling = async (action: BillingAction) => {
     try {
@@ -109,31 +114,12 @@ function ChatClient({ desktopHeader }: { desktopHeader: React.ReactNode }) {
     }
   };
 
-  const delay = async () => {
-    input.current?.focus({ preventScroll: true });
-    input.current?.scrollIntoView({
-      behavior: "smooth",
-      block: "center",
-    });
-
-    setGlow(true);
-    await new Promise((res) => setTimeout(res, 1000));
-    setGlow(false);
-  };
-
   const dismissBillingBanner = () => {
     setIsBillingBannerDismissed(true);
     window.sessionStorage.setItem(BILLING_BANNER_DISMISS_KEY, "true");
   };
 
   useEffect(() => {
-    setIsBillingBannerDismissed(
-      window.sessionStorage.getItem(BILLING_BANNER_DISMISS_KEY) === "true",
-    );
-  }, []);
-
-  useEffect(() => {
-    delay();
     let isActive = true;
     const loadPhilosophers = async () => {
       try {
@@ -160,15 +146,6 @@ function ChatClient({ desktopHeader }: { desktopHeader: React.ReactNode }) {
       isActive = false;
     };
   }, []);
-
-  useEffect(() => {
-    if (!billingStatus?.hasActiveSubscription) {
-      return;
-    }
-
-    setIsBillingBannerDismissed(false);
-    window.sessionStorage.removeItem(BILLING_BANNER_DISMISS_KEY);
-  }, [billingStatus]);
 
   useLayoutEffect(() => {
     const loadOlderState = loadOlderStateRef.current;
@@ -206,37 +183,59 @@ function ChatClient({ desktopHeader }: { desktopHeader: React.ReactNode }) {
   }, [philosophers]);
 
   useEffect(() => {
-    delay();
+    const field = input.current;
+    const container = composer.current;
+    if (!field || !container) return;
+    field.focus({ preventScroll: true });
+    field.scrollIntoView({ behavior: "smooth", block: "center" });
+    container.classList.add("glow-effect");
+    const timer = window.setTimeout(() => container.classList.remove("glow-effect"), 1000);
+    return () => {
+      window.clearTimeout(timer);
+      container.classList.remove("glow-effect");
+    };
   }, [activePhilosopher]);
 
-  const loadInitialMessages = async () => {
+  const [historyId, setHistoryId] = useState(philosopherId);
+  if (historyId !== philosopherId) {
+    setHistoryId(philosopherId);
     setIsLoadingMore(false);
     setHasMoreMessages(false);
     setOldestCursor(null);
     setChatMessages([]);
+  }
 
-    const data = await fetchMessagesPage();
-    if (!data) {
-      return;
+  useEffect(() => {
+    let active = true;
+    async function loadInitialMessages() {
+      const data = await fetchMessagesPage(philosopherId);
+      if (!active || !data) {
+        return;
+      }
+      const history = data?.messages ?? [];
+      const mapped = history.map((entry) => ({
+        id: entry.id,
+        sender: entry.role === "user" ? "user" : philosopherId,
+        text: entry.content ?? "",
+        time: entry.created_at
+          ? formatTime(new Date(entry.created_at))
+          : formatTime(new Date()),
+        createdAt: entry.created_at ?? undefined,
+      }));
+      shouldSnapToBottomRef.current = true;
+      setChatMessages(mapped);
+      setHasMoreMessages(Boolean(data?.hasMore));
+      if (mapped.length) {
+        setOldestCursor(mapped[0].createdAt ?? null);
+      }
+      shouldScrollToBottomRef.current = false;
     }
-    const history = data?.messages ?? [];
-    const mapped = history.map((entry) => ({
-      id: entry.id,
-      sender: entry.role === "user" ? "user" : philosopherId,
-      text: entry.content ?? "",
-      time: entry.created_at
-        ? formatTime(new Date(entry.created_at))
-        : formatTime(new Date()),
-      createdAt: entry.created_at ?? undefined,
-    }));
-    shouldSnapToBottomRef.current = true;
-    setChatMessages(mapped);
-    setHasMoreMessages(Boolean(data?.hasMore));
-    if (mapped.length) {
-      setOldestCursor(mapped[0].createdAt ?? null);
-    }
-    shouldScrollToBottomRef.current = false;
-  };
+
+    loadInitialMessages();
+    return () => {
+      active = false;
+    };
+  }, [philosopherId]);
 
   const loadOlderMessages = async () => {
     if (isLoadingMore || !hasMoreMessages || !oldestCursor) {
@@ -252,7 +251,7 @@ function ChatClient({ desktopHeader }: { desktopHeader: React.ReactNode }) {
     };
 
     setIsLoadingMore(true);
-    const data = await fetchMessagesPage(oldestCursor);
+    const data = await fetchMessagesPage(philosopherId, oldestCursor);
     if (!data) {
       setIsLoadingMore(false);
       return;
@@ -278,10 +277,6 @@ function ChatClient({ desktopHeader }: { desktopHeader: React.ReactNode }) {
 
     setIsLoadingMore(false);
   };
-
-  useEffect(() => {
-    loadInitialMessages();
-  }, [philosopherId]);
 
   const handleSend = async () => {
     const message = draft.trim();
@@ -731,9 +726,8 @@ function ChatClient({ desktopHeader }: { desktopHeader: React.ReactNode }) {
               ) : null}
 
               <div
-                className={`flex flex-col gap-2 rounded-2xl border border-white/10 bg-white/5 px-3 py-2.5 sm:flex-row sm:items-center sm:px-4 sm:py-3 transition-all duration-150 ${
-                  glow ? "glow-effect" : ""
-                }`}
+                ref={composer}
+                className="flex flex-col gap-2 rounded-2xl border border-white/10 bg-white/5 px-3 py-2.5 sm:flex-row sm:items-center sm:px-4 sm:py-3 transition-all duration-150"
               >
                 <div className="flex flex-1 items-center gap-2 sm:gap-3">
                   <input

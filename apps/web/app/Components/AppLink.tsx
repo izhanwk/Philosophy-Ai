@@ -2,7 +2,6 @@
 
 import Link, { LinkProps } from "next/link";
 import React from "react";
-import { usePathname } from "next/navigation";
 import { useRouteTransition } from "./RouteTransitionProvider";
 
 type AppLinkProps = Omit<React.ComponentProps<typeof Link>, "href"> &
@@ -53,7 +52,6 @@ export default function AppLink({
   loadingLabel,
   ...props
 }: AppLinkProps) {
-  const pathname = usePathname();
   const { startNavigation } = useRouteTransition();
   const resolvedHref = resolveHref(href);
 

@@ -1,5 +1,4 @@
 import crypto from "crypto";
-import { headers } from "next/headers";
 
 const API_BASE = "https://api.lemonsqueezy.com/v1";
 

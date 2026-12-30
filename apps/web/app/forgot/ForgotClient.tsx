@@ -1,7 +1,7 @@
 "use client";
 import React, { useState, useEffect } from "react";
 import { useForm } from "react-hook-form";
-import { requestPasswordReset } from "@philosophy/api-client";
+import { getApiErrorResponse, requestPasswordReset } from "@philosophy/api-client";
 import { useRouter } from "next/navigation";
 import { Alert } from "../Components/Alert";
 import { useSearchParams } from "next/navigation";
@@ -53,8 +53,9 @@ export default function ForgotClient() {
       sessionStorage.setItem("resetGuard", guard);
       sessionStorage.setItem("resetEmail", data.email.toLowerCase().trim());
       push(router, `/reset?guard=${guard}`);
-    } catch (err: any) {
-      const status = err?.response?.status;
+    } catch (err) {
+      const response = getApiErrorResponse(err);
+      const status = response?.status;
       if (status === 404) {
         setAlertInfo({
           variant: "error",
@@ -70,7 +71,7 @@ export default function ForgotClient() {
         return;
       }
       const apiMessage =
-        err?.response?.data?.error || "Failed to send reset code. Try again.";
+        response?.data?.error || "Failed to send reset code. Try again.";
       setAlertInfo({ variant: "error", message: apiMessage });
     } finally {
       setIsSending(false);

@@ -15,15 +15,10 @@ function Navbar({ initialAuth }: { initialAuth: NavbarAuthSnapshot }) {
   const [open, setOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
-  const [authState, setAuthState] = useState(initialAuth);
   const { push, replace } = useRouteTransition();
 
-  useEffect(() => {
-    setAuthState(initialAuth);
-  }, [initialAuth]);
-
-  const isAuthed = authState.authed || isLoggingOut;
-  const email = authState.email;
+  const isAuthed = initialAuth.authed || isLoggingOut;
+  const email = initialAuth.email;
   const brandHref = isAuthed ? "/dashboard" : "/";
 
   const navigateTo = (href: string) => {
@@ -39,7 +34,6 @@ function Navbar({ initialAuth }: { initialAuth: NavbarAuthSnapshot }) {
       await logout().catch(() => {});
       await signOut({ redirect: false });
     } finally {
-      setAuthState({ authed: false, email: "" });
       replace(router, "/", undefined, "Closing the dialogue...");
     }
   };

@@ -1,7 +1,7 @@
 "use client";
 import React, { useState } from "react";
-import { useForm } from "react-hook-form";
-import { requestRegistrationCode } from "@philosophy/api-client";
+import { useForm, useWatch } from "react-hook-form";
+import { getApiErrorResponse, requestRegistrationCode } from "@philosophy/api-client";
 import { signIn } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import { Alert } from "../Components/Alert";
@@ -23,7 +23,7 @@ export default function SignupClient() {
   const {
     register,
     handleSubmit,
-    watch,
+    control,
     formState: { errors },
   } = useForm<RegisterFormData>();
 
@@ -36,20 +36,21 @@ export default function SignupClient() {
       const accessGuard = crypto.randomUUID();
       sessionStorage.setItem("otpAccessGuard", accessGuard);
       push(router, `/otp?guard=${accessGuard}`);
-    } catch (err: any) {
-      const status = err?.response?.status;
+    } catch (err) {
+      const response = getApiErrorResponse(err);
+      const status = response?.status;
       if (status === 409) {
         setSubmitError("An account with this email already exists. Please log in instead.");
         return;
       }
-      const apiMessage = err?.response?.data?.error || err?.response?.data?.message;
+      const apiMessage = response?.data?.error || response?.data?.message;
       setSubmitError(apiMessage || "Registration failed. Please try again.");
     } finally {
       setIsSending(false);
     }
   };
 
-  const password = watch("password");
+  const password = useWatch({ control, name: "password" });
 
   return (
     <>

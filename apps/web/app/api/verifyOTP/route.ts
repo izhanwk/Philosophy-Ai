@@ -71,10 +71,10 @@ export async function POST(req: NextRequest) {
     });
 
     return Response.json({ message: "Success" }, { status: 200 });
-  } catch (error: any) {
+  } catch (error) {
     console.error("Registration verification failed", error);
 
-    if (error.code === "P2002") {
+    if (error && typeof error === "object" && "code" in error && error.code === "P2002") {
       return Response.json(
         { message: "This email is already in use." },
         { status: 409 },

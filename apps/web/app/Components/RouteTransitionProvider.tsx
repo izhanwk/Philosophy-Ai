@@ -51,11 +51,12 @@ export function RouteTransitionProvider({
   const [label, setLabel] = useState(DEFAULT_LABEL);
   const [targetHref, setTargetHref] = useState<string | null>(null);
 
-  useEffect(() => {
+  const [previousPath, setPreviousPath] = useState(pathname);
+  if (pathname !== previousPath) {
+    setPreviousPath(pathname);
     setIsNavigating(false);
-    setLabel(DEFAULT_LABEL);
     setTargetHref(null);
-  }, [pathname]);
+  }
 
   useEffect(() => {
     if (!isNavigating || !targetHref) {

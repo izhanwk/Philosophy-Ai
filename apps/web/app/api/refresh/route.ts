@@ -51,7 +51,7 @@ export async function POST(req: NextRequest) {
     const res = NextResponse.json({ token: newAccessToken }, { status: 200 });
     setAuthCookies(res, newAccessToken, refresh);
     return res;
-  } catch (err) {
+  } catch {
     const res = NextResponse.json(
       { message: "Expired or invalid refresh token" },
       { status: 403 }

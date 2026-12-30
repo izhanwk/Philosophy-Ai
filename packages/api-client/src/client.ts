@@ -10,6 +10,12 @@ import { createPhilosophersApi } from "./philosophers";
 
 export type RefreshRequest = <T>(config: AxiosRequestConfig) => Promise<AxiosResponse<T>>;
 
+export function getApiErrorResponse(error: unknown) {
+  if (axios.isAxiosError<{ error?: string; message?: string }>(error)) {
+    return error.response;
+  }
+}
+
 export function createApiClient(config: CreateAxiosDefaults = {}) {
   const clientApi = axios.create({
     withCredentials: true,
