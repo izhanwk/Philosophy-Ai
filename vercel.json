@@ -1,0 +1,7 @@
+{
+  "git": {
+    "deploymentEnabled": {
+      "philosopherai2.0": false
+    }
+  }
+}
