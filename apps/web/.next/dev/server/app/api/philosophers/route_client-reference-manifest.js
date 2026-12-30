@@ -1,0 +1,1 @@
+globalThis.__RSC_MANIFEST=(globalThis.__RSC_MANIFEST||{});globalThis.__RSC_MANIFEST["/api/philosophers/route"]={"moduleLoading":{"prefix":"/_next/"},"ssrModuleMapping":{},"edgeSSRModuleMapping":{},"clientModules":{},"entryCSSFiles":{"/home/izhan-waseem/Documents/Philosophy/Philosophy-Ai-2.0/apps/web/app/api/philosophers/route":[]},"rscModuleMapping":{},"edgeRscModuleMapping":{}};

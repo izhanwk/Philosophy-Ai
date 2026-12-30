@@ -101,6 +101,15 @@ Start the app:
 npm run dev
 ```
 
+### Google sign-in connection timeouts
+
+`instrumentation.ts` gives Node's IPv4/IPv6 connection attempts at least 3 seconds
+before moving to the next address. Node 22's 250 ms default can cause Auth.js to
+report `TypeError: fetch failed` when IPv4 is slow to connect and IPv6 is
+unavailable. This applies to server-side connections, including Google's
+discovery and token requests, and preserves any larger configured timeout.
+Restart the Next.js server after changing this startup hook.
+
 Run the test suite:
 
 ```bash
