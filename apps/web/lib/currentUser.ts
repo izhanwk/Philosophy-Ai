@@ -91,6 +91,8 @@ export async function getCurrentUserFromRequest(
   req: NextRequest,
 ): Promise<AppUser | null> {
   try {
+    console.log("Route:", req.nextUrl.pathname);
+    console.log("request  ID : ", req.headers.get("x-user-id"));
     const session = await auth();
     const userFromSession = await findUserByEmail(session?.user?.email);
     if (userFromSession) {
@@ -139,7 +141,9 @@ export async function getCurrentUserForPage(): Promise<AppUser | null> {
   }
 
   try {
-    const payload = decodeAccessToken((await cookies()).get("accessToken")?.value);
+    const payload = decodeAccessToken(
+      (await cookies()).get("accessToken")?.value,
+    );
     return await findUserById(payload?.userId);
   } catch (error) {
     console.error("Page user lookup failed via access token", error);
