@@ -91,8 +91,6 @@ export async function getCurrentUserFromRequest(
   req: NextRequest,
 ): Promise<AppUser | null> {
   try {
-    console.log("Route:", req.nextUrl.pathname);
-    console.log("request  ID : ", req.headers.get("x-user-id"));
     const session = await auth();
     const userFromSession = await findUserByEmail(session?.user?.email);
     if (userFromSession) {
@@ -103,9 +101,11 @@ export async function getCurrentUserFromRequest(
   }
 
   try {
-    const userFromHeader = await findUserById(req.headers.get("x-user-id"));
-    if (userFromHeader) {
-      return userFromHeader;
+    const payload = decodeAccessToken(readAccessToken(req));
+    const userFromAccessToken = await findUserById(payload?.userId);
+    // const userFromHeader = await findUserById(req.headers.get("x-user-id"));
+    if (userFromAccessToken) {
+      return userFromAccessToken;
     }
   } catch (error) {
     console.error("Current user lookup failed via x-user-id header", error);
