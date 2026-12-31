@@ -44,3 +44,4 @@ check.ts
 
 /app/generated/prisma
 .env
+**/.next/
