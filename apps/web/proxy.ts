@@ -3,25 +3,19 @@ import jwt, { JwtPayload } from "jsonwebtoken";
 import { readAccessToken } from "@/lib/authCookies";
 
 export async function proxy(req: NextRequest) {
-  const tokenFromCookie = readAccessToken(req);
-  const token = tokenFromCookie;
-
-  const jwtSecret = process.env.JWT_SECRET;
-  if (token && token !== "undefined" && token !== "null" && jwtSecret) {
+  const token = readAccessToken(req);
+  const secret = process.env.JWT_SECRET;
+  if (token && secret) {
     try {
-      const decoded = jwt.verify(token, jwtSecret) as JwtPayload;
-      const requestHeaders = new Headers(req.headers);
-      if (decoded?.userId !== undefined && decoded?.userId !== null) {
-        requestHeaders.set("x-user-id", String(decoded.userId));
+      const decoded = jwt.verify(token, secret) as JwtPayload;
+      if (Number.isSafeInteger(decoded.userId) && decoded.userId > 0) {
+        const headers = new Headers(req.headers);
+        headers.delete("x-user-id");
+        headers.delete("x-user-email");
+        return NextResponse.next({ request: { headers } });
       }
-      if (decoded?.email) {
-        requestHeaders.set("x-user-email", String(decoded.email));
-      }
-      return NextResponse.next({
-        request: { headers: requestHeaders },
-      });
     } catch {
-      // fall through to denied response
+      // Invalid or expired token.
     }
   }
 

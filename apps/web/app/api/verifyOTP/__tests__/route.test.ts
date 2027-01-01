@@ -4,17 +4,16 @@ export {};
 
 const prismaMock = {
   otptries: {
+    count: jest.fn(),
     create: jest.fn(),
   },
   otps: {
-    findFirst: jest.fn(),
     deleteMany: jest.fn(),
   },
   users: {
     findUnique: jest.fn(),
     create: jest.fn(),
   },
-  $queryRaw: jest.fn(),
 };
 
 const hashMock = jest.fn();
@@ -29,12 +28,12 @@ jest.mock("bcryptjs", () => ({
 
 describe("POST /api/verifyOTP", () => {
   beforeEach(() => {
+    process.env.OTP_SECRET = "test-only-otp-secret";
     prismaMock.otptries.create.mockReset();
-    prismaMock.otps.findFirst.mockReset();
-    prismaMock.otps.deleteMany.mockReset();
+    prismaMock.otps.deleteMany.mockReset().mockResolvedValue({ count: 0 });
     prismaMock.users.findUnique.mockReset();
     prismaMock.users.create.mockReset();
-    prismaMock.$queryRaw.mockReset();
+    prismaMock.otptries.count.mockReset();
     hashMock.mockReset();
   });
 
@@ -51,8 +50,7 @@ describe("POST /api/verifyOTP", () => {
   });
 
   it("returns 404 when the OTP is invalid", async () => {
-    prismaMock.$queryRaw.mockResolvedValue([{ count: BigInt(1) }]);
-    prismaMock.otps.findFirst.mockResolvedValue(null);
+    prismaMock.otptries.count.mockResolvedValue(1);
 
     const { POST } = await import("../route");
     const req = new Request("http://localhost/api/verifyOTP", {
@@ -69,11 +67,10 @@ describe("POST /api/verifyOTP", () => {
   });
 
   it("creates the user after a valid OTP", async () => {
-    prismaMock.$queryRaw.mockResolvedValue([{ count: BigInt(1) }]);
-    prismaMock.otps.findFirst.mockResolvedValue({ id: 2, otp: "123456" });
+    prismaMock.otptries.count.mockResolvedValue(1);
     prismaMock.users.findUnique.mockResolvedValue(null);
     prismaMock.users.create.mockResolvedValue({});
-    prismaMock.otps.deleteMany.mockResolvedValue({});
+    prismaMock.otps.deleteMany.mockResolvedValue({ count: 1 });
     hashMock.mockResolvedValue("hashed-password");
 
     const { POST } = await import("../route");
@@ -86,6 +83,14 @@ describe("POST /api/verifyOTP", () => {
     });
 
     const res = await POST(req as never);
+    expect(prismaMock.otps.deleteMany).toHaveBeenCalledWith({
+      where: {
+        email: "user@example.com",
+        password_purpose: false,
+        otp: expect.stringMatching(/^[a-f0-9]{64}$/),
+        created_at: { gt: expect.any(Date), lte: expect.any(Date) },
+      },
+    });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ message: "Success" });
     expect(prismaMock.users.create).toHaveBeenCalledWith({

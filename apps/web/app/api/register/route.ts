@@ -1,9 +1,6 @@
 import { sendGmail } from "../../../lib/sendGmail";
 import { Prisma } from "@/lib/prisma";
-
-function generateOtp() {
-  return Math.floor(100000 + Math.random() * 900000).toString();
-}
+import { issueOtp } from "@/lib/otp";
 
 function otpEmailTemplate(otp: string) {
   return `
@@ -85,30 +82,13 @@ export async function POST(req: Request) {
       );
     }
 
-    const recentRows = await Prisma.$queryRaw<{ count: bigint }[]>`
-      SELECT COUNT(*) AS count
-      FROM otphistory
-      WHERE email = ${normalizedEmail}
-        AND password_purpose = FALSE
-        AND created_at >= DATE_SUB(NOW(), INTERVAL 6 HOUR)
-    `;
-
-    const attemptNumber = Number(recentRows?.[0]?.count ?? 0) + 1;
-    if (attemptNumber > 10) {
+    const otp = await issueOtp(normalizedEmail, "registration");
+    if (!otp) {
       return Response.json(
         { error: "Too many OTP requests. Please try again later." },
         { status: 429 },
       );
     }
-
-    const otp = generateOtp();
-    await Prisma.otps.create({
-      data: {
-        email: normalizedEmail,
-        otp,
-        created_at: new Date(),
-      },
-    });
 
     await sendGmail({
       to: normalizedEmail,

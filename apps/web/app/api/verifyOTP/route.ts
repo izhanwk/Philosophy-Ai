@@ -1,44 +1,25 @@
 import { NextRequest } from "next/server";
 import { Prisma } from "@/lib/prisma";
+import { consumeOtp } from "@/lib/otp";
 import bcrypt from "bcryptjs";
 
 export async function POST(req: NextRequest) {
-  const body = await req.json();
-  const otp = body.otp;
-  const data = body.data;
-
-  if (!otp || !data.email) {
+  const { otp, data } = await req.json();
+  const email = typeof data?.email === "string" ? data.email.trim().toLowerCase() : "";
+  if (typeof otp !== "string" || !otp || !email ||
+      typeof data.password !== "string" || !data.password) {
     return Response.json({ message: "Bad request" }, { status: 400 });
   }
 
-  await Prisma.otptries.create({
-    data: {
-      email: data.email,
-      created_at: new Date(),
-      password_purpose: false,
-    },
-  });
-
-  const recentRows = await Prisma.$queryRaw<{ count: bigint }[]>`
-    SELECT COUNT(*) as count
-    FROM otptries
-    WHERE email = ${data.email}
-      AND created_at >= DATE_SUB(NOW(), INTERVAL 6 HOUR)
-  `;
-
-  const recentCount = Number(recentRows?.[0]?.count ?? 0);
-  if (recentCount > 10) {
+  const result = await consumeOtp(email, "registration", otp.trim());
+  if (result === "limited") {
     return Response.json(
       { error: "Too many OTP requests. Please try again later." },
       { status: 429 },
     );
   }
 
-  const checkOTP = await Prisma.otps.findFirst({
-    where: { email: data.email, otp },
-  });
-
-  if (!checkOTP) {
+  if (result !== "valid") {
     return Response.json(
       { message: "Invalid or expired OTP" },
       { status: 404 },
@@ -47,10 +28,8 @@ export async function POST(req: NextRequest) {
 
   const hashedPassword = await bcrypt.hash(data.password, 10);
 
-  await Prisma.otps.deleteMany({ where: { email: data.email } });
-
   const existingUser = await Prisma.users.findUnique({
-    where: { email: data.email },
+    where: { email },
   });
 
   if (existingUser) {
@@ -63,7 +42,7 @@ export async function POST(req: NextRequest) {
   try {
     await Prisma.users.create({
       data: {
-        email: data.email,
+        email,
         name: data.name,
         password: hashedPassword,
         createdAt: new Date(),

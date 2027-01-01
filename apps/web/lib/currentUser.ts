@@ -103,17 +103,6 @@ export async function getCurrentUserFromRequest(
   try {
     const payload = decodeAccessToken(readAccessToken(req));
     const userFromAccessToken = await findUserById(payload?.userId);
-    // const userFromHeader = await findUserById(req.headers.get("x-user-id"));
-    if (userFromAccessToken) {
-      return userFromAccessToken;
-    }
-  } catch (error) {
-    console.error("Current user lookup failed via x-user-id header", error);
-  }
-
-  try {
-    const payload = decodeAccessToken(readAccessToken(req));
-    const userFromAccessToken = await findUserById(payload?.userId);
     if (userFromAccessToken) {
       return userFromAccessToken;
     }

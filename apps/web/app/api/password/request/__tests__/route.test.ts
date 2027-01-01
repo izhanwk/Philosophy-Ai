@@ -10,7 +10,8 @@ const prismaMock = {
     create: jest.fn(),
     deleteMany: jest.fn(),
   },
-  $queryRaw: jest.fn(),
+  otphistory: { count: jest.fn() },
+  $transaction: jest.fn(),
 };
 
 const sendGmailMock = jest.fn();
@@ -25,10 +26,11 @@ jest.mock("@/lib/sendGmail", () => ({
 
 describe("POST /api/password/request", () => {
   beforeEach(() => {
+    process.env.OTP_SECRET = "test-only-otp-secret";
     prismaMock.users.findUnique.mockReset();
     prismaMock.otps.create.mockReset();
     prismaMock.otps.deleteMany.mockReset();
-    prismaMock.$queryRaw.mockReset();
+    prismaMock.otphistory.count.mockReset();
     sendGmailMock.mockReset();
   });
 
@@ -50,7 +52,7 @@ describe("POST /api/password/request", () => {
 
   it("creates a password-reset OTP and sends the email", async () => {
     prismaMock.users.findUnique.mockResolvedValue({ idusers: 1 });
-    prismaMock.$queryRaw.mockResolvedValue([{ count: BigInt(0) }]);
+    prismaMock.otphistory.count.mockResolvedValue(0);
     prismaMock.otps.deleteMany.mockResolvedValue({});
     prismaMock.otps.create.mockResolvedValue({});
     sendGmailMock.mockResolvedValue({});
@@ -67,13 +69,14 @@ describe("POST /api/password/request", () => {
     expect(prismaMock.otps.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         email: "user@example.com",
-        otp: expect.stringMatching(/^\d{6}$/),
+        otp: expect.stringMatching(/^[a-f0-9]{64}$/),
         password_purpose: true,
       }),
     });
     expect(sendGmailMock).toHaveBeenCalledWith(
       expect.objectContaining({
         to: "user@example.com",
+        text: expect.stringMatching(/\b\d{6}\b/),
         subject: "Reset your PhilosophyAI password",
       }),
     );

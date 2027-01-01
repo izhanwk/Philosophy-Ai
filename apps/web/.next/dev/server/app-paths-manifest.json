@@ -1,5 +1,7 @@
 {
-  "/api/auth/[...nextauth]/route": "app/api/auth/[...nextauth]/route.js",
-  "/dashboard/page": "app/dashboard/page.js",
-  "/chat/page": "app/chat/page.js"
+  "/chat/page": "app/chat/page.js",
+  "/page": "app/page.js",
+  "/login/page": "app/login/page.js",
+  "/forgot/page": "app/forgot/page.js",
+  "/reset/page": "app/reset/page.js"
 }

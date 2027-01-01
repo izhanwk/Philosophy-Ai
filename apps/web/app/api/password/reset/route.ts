@@ -1,7 +1,6 @@
 import { Prisma } from "@/lib/prisma";
+import { consumeOtp } from "@/lib/otp";
 import bcrypt from "bcryptjs";
-
-const FIVE_MINUTES_MS = 5 * 60 * 1000;
 
 export async function POST(req: Request) {
   try {
@@ -17,41 +16,14 @@ export async function POST(req: Request) {
       );
     }
 
-    await Prisma.otptries.create({
-      data: {
-        email: normalizedEmail,
-        created_at: new Date(),
-        password_purpose: true,
-      },
-    });
-
-    const recentRows = await Prisma.$queryRaw<{ count: bigint }[]>`
-    SELECT COUNT(*) as count 
-    FROM otptries 
-    WHERE email = ${normalizedEmail} AND password_purpose = TRUE 
-    AND created_at >= DATE_SUB(NOW(), INTERVAL 6 HOUR)
-  `;
-
-    const recentCount = Number(recentRows?.[0]?.count ?? 0);
-
-    if (recentCount > 10) {
+    const result = await consumeOtp(normalizedEmail, "password-reset", trimmedOtp);
+    if (result === "limited") {
       return Response.json(
         { error: "Too many OTP requests. Please try again later." },
-        { status: 429 }
+        { status: 429 },
       );
     }
-    const cutoff = new Date(Date.now() - FIVE_MINUTES_MS);
-
-    const foundOtp = await Prisma.otps.findFirst({
-      where: {
-        email: normalizedEmail,
-        otp: trimmedOtp,
-        created_at: { gte: cutoff },
-      },
-      orderBy: { created_at: "desc" },
-    });
-
-    if (!foundOtp) {
+    if (result !== "valid") {
       return Response.json(
         { error: "Invalid or expired OTP." },
         { status: 400 }
@@ -63,10 +35,6 @@ export async function POST(req: Request) {
     await Prisma.users.update({
       where: { email: normalizedEmail },
       data: { password: hashedPassword },
-    });
-
-    await Prisma.otps.deleteMany({
-      where: { email: normalizedEmail },
     });
 
     return Response.json({ message: "Password updated successfully." });

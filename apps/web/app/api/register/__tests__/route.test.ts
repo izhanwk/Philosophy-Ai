@@ -7,9 +7,11 @@ const prismaMock = {
     findUnique: jest.fn(),
   },
   otps: {
+    deleteMany: jest.fn(),
     create: jest.fn(),
   },
-  $queryRaw: jest.fn(),
+  otphistory: { count: jest.fn() },
+  $transaction: jest.fn(),
 };
 
 const sendGmailMock = jest.fn();
@@ -24,9 +26,10 @@ jest.mock("@/lib/sendGmail", () => ({
 
 describe("POST /api/register", () => {
   beforeEach(() => {
+    process.env.OTP_SECRET = "test-only-otp-secret";
     prismaMock.users.findUnique.mockReset();
     prismaMock.otps.create.mockReset();
-    prismaMock.$queryRaw.mockReset();
+    prismaMock.otphistory.count.mockReset();
     sendGmailMock.mockReset();
   });
 
@@ -48,7 +51,7 @@ describe("POST /api/register", () => {
 
   it("returns 429 when the OTP request limit is exceeded", async () => {
     prismaMock.users.findUnique.mockResolvedValue(null);
-    prismaMock.$queryRaw.mockResolvedValue([{ count: BigInt(10) }]);
+    prismaMock.otphistory.count.mockResolvedValue(10);
 
     const { POST } = await import("../route");
     const req = new Request("http://localhost/api/register", {
@@ -66,7 +69,7 @@ describe("POST /api/register", () => {
 
   it("creates an OTP record and sends the registration email", async () => {
     prismaMock.users.findUnique.mockResolvedValue(null);
-    prismaMock.$queryRaw.mockResolvedValue([{ count: BigInt(0) }]);
+    prismaMock.otphistory.count.mockResolvedValue(0);
     prismaMock.otps.create.mockResolvedValue({});
     sendGmailMock.mockResolvedValue({});
 
@@ -84,12 +87,14 @@ describe("POST /api/register", () => {
     expect(prismaMock.otps.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         email: "user@example.com",
-        otp: expect.stringMatching(/^\d{6}$/),
+        password_purpose: false,
+        otp: expect.stringMatching(/^[a-f0-9]{64}$/),
       }),
     });
     expect(sendGmailMock).toHaveBeenCalledWith(
       expect.objectContaining({
         to: "user@example.com",
+        text: expect.stringMatching(/\b\d{6}\b/),
         subject: "PhilosophyAI OTP verification",
       }),
     );

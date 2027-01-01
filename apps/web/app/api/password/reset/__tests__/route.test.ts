@@ -4,16 +4,15 @@ export {};
 
 const prismaMock = {
   otptries: {
+    count: jest.fn(),
     create: jest.fn(),
   },
   otps: {
-    findFirst: jest.fn(),
     deleteMany: jest.fn(),
   },
   users: {
     update: jest.fn(),
   },
-  $queryRaw: jest.fn(),
 };
 
 const hashMock = jest.fn();
@@ -28,11 +27,11 @@ jest.mock("bcryptjs", () => ({
 
 describe("POST /api/password/reset", () => {
   beforeEach(() => {
+    process.env.OTP_SECRET = "test-only-otp-secret";
     prismaMock.otptries.create.mockReset();
-    prismaMock.otps.findFirst.mockReset();
-    prismaMock.otps.deleteMany.mockReset();
+    prismaMock.otps.deleteMany.mockReset().mockResolvedValue({ count: 0 });
     prismaMock.users.update.mockReset();
-    prismaMock.$queryRaw.mockReset();
+    prismaMock.otptries.count.mockReset();
     hashMock.mockReset();
   });
 
@@ -51,8 +50,7 @@ describe("POST /api/password/reset", () => {
   });
 
   it("returns 400 when the OTP is invalid or expired", async () => {
-    prismaMock.$queryRaw.mockResolvedValue([{ count: BigInt(1) }]);
-    prismaMock.otps.findFirst.mockResolvedValue(null);
+    prismaMock.otptries.count.mockResolvedValue(1);
 
     const { POST } = await import("../route");
     const req = new Request("http://localhost/api/password/reset", {
@@ -70,10 +68,9 @@ describe("POST /api/password/reset", () => {
   });
 
   it("updates the password and clears OTPs after a valid reset", async () => {
-    prismaMock.$queryRaw.mockResolvedValue([{ count: BigInt(1) }]);
-    prismaMock.otps.findFirst.mockResolvedValue({ otp: "123456" });
+    prismaMock.otptries.count.mockResolvedValue(1);
     prismaMock.users.update.mockResolvedValue({});
-    prismaMock.otps.deleteMany.mockResolvedValue({});
+    prismaMock.otps.deleteMany.mockResolvedValue({ count: 1 });
     hashMock.mockResolvedValue("hashed-password");
 
     const { POST } = await import("../route");
@@ -87,6 +84,14 @@ describe("POST /api/password/reset", () => {
     });
 
     const res = await POST(req);
+    expect(prismaMock.otps.deleteMany).toHaveBeenCalledWith({
+      where: {
+        email: "user@example.com",
+        password_purpose: true,
+        otp: expect.stringMatching(/^[a-f0-9]{64}$/),
+        created_at: { gt: expect.any(Date), lte: expect.any(Date) },
+      },
+    });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
       message: "Password updated successfully.",

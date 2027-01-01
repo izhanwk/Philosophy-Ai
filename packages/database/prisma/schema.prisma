@@ -26,7 +26,7 @@ model users {
 model otps {
   id               Int          @id @default(autoincrement())
   email            String       @db.VarChar(255)
-  otp              String       @db.VarChar(6)
+  otp              String       @db.VarChar(64)
   created_at       DateTime     @default(now()) @db.Timestamp(0)
   password_purpose Boolean      @default(false)
   otphistory       otphistory[]
@@ -81,4 +81,9 @@ model chatmessages {
   chat       chats    @relation(fields: [chat_id], references: [id], onDelete: Cascade)
 
   @@index([chat_id, created_at])
+}
+
+model RevokedToken {
+  tokenHash String   @id
+  expiresAt DateTime
 }
