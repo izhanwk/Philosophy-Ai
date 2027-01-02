@@ -21,7 +21,7 @@ export async function GET(req: NextRequest) {
   const limitCutoff = new Date(Date.now() - limitWindowMs);
   const usedMessagesLast24Hours = await Prisma.chatmessages.count({
     where: {
-      role: "user",
+      role: { in: ["user", "pending"] },
       created_at: { gte: limitCutoff },
       chat: { user_id: user.idusers },
     },

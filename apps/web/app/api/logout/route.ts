@@ -19,7 +19,6 @@ export async function POST(req: NextRequest) {
     try {
       decoded = jwt.verify(refresh, secret);
     } catch {}
-
     if (decoded && typeof decoded !== "string" && decoded.exp) {
       const tokenHash = createHash("sha256").update(refresh).digest("hex");
 

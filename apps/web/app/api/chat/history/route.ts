@@ -34,6 +34,7 @@ export async function POST(req: NextRequest) {
   const fetchCount = pageSize + 1;
   const whereClause = {
     chat_id: chat.id,
+    role: { in: ["user", "assistant"] },
     ...(cursor ? { created_at: { lt: new Date(String(cursor)) } } : undefined),
   };
 

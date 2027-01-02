@@ -55,7 +55,49 @@ ${stylePrompt}
 `.trim();
 };
 
+async function reserveMessage(
+  userId: number,
+  philosopherId: number,
+  limit: number,
+) {
+  return Prisma.$transaction(
+    async (tx) => {
+      // All chats share the user's quota. Serialize reservations across server instances.
+      await tx.$queryRaw`SELECT idusers FROM users WHERE idusers = ${userId} FOR UPDATE`;
+
+      const count = await tx.chatmessages.count({
+        where: {
+          role: { in: ["user", "pending"] },
+          created_at: { gte: new Date(Date.now() - 24 * 60 * 60 * 1000) },
+          chat: { user_id: userId },
+        },
+      });
+      if (count >= limit) return null;
+
+      const chatKey = { user_id: userId, philosopher_id: philosopherId };
+      const chat =
+        (await tx.chats.findFirst({ where: chatKey, select: { id: true } })) ??
+        (await tx.chats.create({ data: chatKey, select: { id: true } }));
+
+      return tx.chatmessages.create({
+        data: { chat_id: chat.id, role: "pending", content: "" },
+        select: { id: true, chat_id: true },
+      });
+    },
+    { isolationLevel: "ReadCommitted" },
+  );
+}
+
+async function releaseMessage(id: number) {
+  try {
+    await Prisma.chatmessages.deleteMany({ where: { id, role: "pending" } });
+  } catch (error) {
+    console.error("Failed to release pending message:", error);
+  }
+}
+
 export async function POST(req: NextRequest) {
+  let pendingId: number | undefined;
   try {
     const currentUser = await getCurrentUserFromRequest(req);
     if (!currentUser) {
@@ -64,32 +106,21 @@ export async function POST(req: NextRequest) {
 
     const userId = currentUser.idusers;
     const { message, philosopherId } = await req.json();
-    const limitWindowMs = 24 * 60 * 60 * 1000;
-    const limitCutoff = new Date(Date.now() - limitWindowMs);
-
-    // Fix 1: Run all independent queries in parallel
-    const [philosopher, existingChat, userMessageCount] = await Promise.all([
-      getPhilosopher(Number(philosopherId)), // uses cache
-      Prisma.chats.findFirst({
-        where: { user_id: userId, philosopher_id: Number(philosopherId) },
-        select: { id: true },
-      }),
-      Prisma.chatmessages.count({
-        where: {
-          role: "user",
-          created_at: { gte: limitCutoff },
-          chat: { user_id: userId },
-        },
-      }),
-    ]);
-
+    const philosopher = await getPhilosopher(Number(philosopherId));
     const dailyLimit = getDailyMessageLimit(currentUser);
-    if (userMessageCount >= dailyLimit) {
+    const pendingMessage = await reserveMessage(
+      userId,
+      Number(philosopherId),
+      dailyLimit,
+    );
+    if (!pendingMessage) {
       return new Response(
         `Message limit reached for the last 24 hours. Your current plan allows ${dailyLimit} messages per day.`,
         { status: 429 },
       );
     }
+
+    pendingId = pendingMessage.id;
 
     const userName = currentUser.name?.split(" ")[0] ?? "friend";
     const systemInstruction = wrapSystem(
@@ -98,25 +129,16 @@ export async function POST(req: NextRequest) {
       String(userName),
     );
 
-    // Create chat if missing
-    const chat =
-      existingChat ??
-      (await Prisma.chats.create({
-        data: { user_id: userId, philosopher_id: Number(philosopherId) },
-        select: { id: true },
-      }));
-
-    // Fix 2: Fetch history before insert, take one less slot
     const recentMessages = await Prisma.chatmessages.findMany({
-      where: { chat_id: chat.id },
+      where: {
+        chat_id: pendingMessage.chat_id,
+        role: { in: ["user", "assistant"] },
+      },
       orderBy: { created_at: "desc" },
       take: CONTEXT_MESSAGE_LIMIT - 1,
       select: { role: true, content: true },
     });
 
-    // Fix 2: Fire and forget — don't block stream on user message insert
-    // Keep the current message in memory first so failed generations do not
-    // consume quota by persisting a counted "user" message prematurely.
     const conversationInput = [
       ...recentMessages
         .reverse()
@@ -132,7 +154,6 @@ export async function POST(req: NextRequest) {
       { role: "user" as const, content: String(message) }, // current message appended in memory
     ];
 
-    // Stream starts immediately — no DB writes blocking it
     const stream = new ReadableStream({
       async start(controller) {
         const encoder = new TextEncoder();
@@ -149,6 +170,13 @@ export async function POST(req: NextRequest) {
 
           let assistantBody = "";
           for await (const chunk of result) {
+            if (
+              chunk.type === "response.failed" ||
+              chunk.type === "response.incomplete" ||
+              chunk.type === "error"
+            ) {
+              throw new Error("Assistant response did not complete");
+            }
             const text =
               chunk.type === "response.output_text.delta"
                 ? (chunk.delta ?? "")
@@ -167,16 +195,16 @@ export async function POST(req: NextRequest) {
 
           // Persist both sides only after a successful completion.
           await Prisma.$transaction([
-            Prisma.chatmessages.create({
+            Prisma.chatmessages.update({
+              where: { id: pendingMessage.id, role: "pending" },
               data: {
-                chat_id: chat.id,
                 role: "user",
                 content: String(message),
               },
             }),
             Prisma.chatmessages.create({
               data: {
-                chat_id: chat.id,
+                chat_id: pendingMessage.chat_id,
                 role: "assistant",
                 content: trimmedAssistantBody,
               },
@@ -185,6 +213,7 @@ export async function POST(req: NextRequest) {
 
           controller.close();
         } catch (error) {
+          await releaseMessage(pendingMessage.id);
           console.error("Chat stream error:", error);
           controller.error(error);
         }
@@ -198,6 +227,7 @@ export async function POST(req: NextRequest) {
       },
     });
   } catch (error) {
+    if (pendingId !== undefined) await releaseMessage(pendingId);
     console.error("Chat handler error:", error);
     return new Response("Internal Server Error", { status: 500 });
   }
