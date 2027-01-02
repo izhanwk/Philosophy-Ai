@@ -3,10 +3,25 @@ import { getDailyMessageLimit } from "@/lib/billing";
 import { getCurrentUserFromRequest } from "@/lib/currentUser";
 import { Prisma } from "@/lib/prisma";
 import OpenAI from "openai";
+import { z } from "zod";
 
 export const runtime = "nodejs";
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY! });
 const CONTEXT_MESSAGE_LIMIT = 12;
+const MAX_MESSAGE_LENGTH = 4000;
+
+const chatRequestSchema = z.strictObject({
+  message: z.string().max(MAX_MESSAGE_LENGTH).trim().min(1),
+  philosopherId: z
+    .union([
+      z.number(),
+      z
+        .string()
+        .regex(/^[1-9]\d{0,9}$/)
+        .transform(Number),
+    ])
+    .pipe(z.int32().positive()),
+});
 
 // Fix 3: Cache philosopher data — lives for lifetime of server instance
 const philosopherCache = new Map<
@@ -21,8 +36,8 @@ async function getPhilosopher(id: number) {
     select: { name: true, style_prompt: true },
   });
 
-  philosopherCache.set(id, p!);
-  return p!;
+  if (p) philosopherCache.set(id, p);
+  return p;
 }
 
 const wrapSystem = (
@@ -105,12 +120,26 @@ export async function POST(req: NextRequest) {
     }
 
     const userId = currentUser.idusers;
-    const { message, philosopherId } = await req.json();
-    const philosopher = await getPhilosopher(Number(philosopherId));
+    const parsed = chatRequestSchema.safeParse(
+      await req.json().catch(() => null),
+    );
+    if (!parsed.success) {
+      return new Response(
+        `Provide a valid philosopher ID and a nonblank message of at most ${MAX_MESSAGE_LENGTH} characters.`,
+        { status: 400 },
+      );
+    }
+
+    const { message, philosopherId } = parsed.data;
+    const philosopher = await getPhilosopher(philosopherId);
+    if (!philosopher) {
+      return new Response("Philosopher not found", { status: 404 });
+    }
+
     const dailyLimit = getDailyMessageLimit(currentUser);
     const pendingMessage = await reserveMessage(
       userId,
-      Number(philosopherId),
+      philosopherId,
       dailyLimit,
     );
     if (!pendingMessage) {
@@ -124,8 +153,8 @@ export async function POST(req: NextRequest) {
 
     const userName = currentUser.name?.split(" ")[0] ?? "friend";
     const systemInstruction = wrapSystem(
-      String(philosopher?.name),
-      String(philosopher?.style_prompt),
+      philosopher.name,
+      philosopher.style_prompt ?? "",
       String(userName),
     );
 
@@ -151,7 +180,7 @@ export async function POST(req: NextRequest) {
           role: entry.role as "user" | "assistant",
           content: entry.content,
         })),
-      { role: "user" as const, content: String(message) }, // current message appended in memory
+      { role: "user" as const, content: message }, // current message appended in memory
     ];
 
     const stream = new ReadableStream({
@@ -199,7 +228,7 @@ export async function POST(req: NextRequest) {
               where: { id: pendingMessage.id, role: "pending" },
               data: {
                 role: "user",
-                content: String(message),
+                content: message,
               },
             }),
             Prisma.chatmessages.create({

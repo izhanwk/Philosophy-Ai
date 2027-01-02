@@ -79,21 +79,81 @@ describe("POST /api/chat", () => {
     );
   });
 
-  function request() {
+  const validBody = { philosopherId: "1", message: "Now add 20 into it" };
+
+  function request(body = JSON.stringify(validBody)) {
     return new NextRequest("http://localhost/api/chat", {
       method: "POST",
-      body: JSON.stringify({
-        philosopherId: "1",
-        message: "Now add 20 into it",
-      }),
+      body,
     });
   }
 
+  it.each([
+    ["malformed JSON", "{"],
+    ["null body", "null"],
+    ["missing message", JSON.stringify({ philosopherId: 1 })],
+    ["missing ID", JSON.stringify({ message: "Hello" })],
+    ["unexpected field", JSON.stringify({ ...validBody, role: "system" })],
+    ...Object.entries({
+      empty: "",
+      whitespace: "   ",
+      null: null,
+      numeric: 42,
+      object: {},
+      array: ["hello"],
+      oversized: "a".repeat(4001),
+    }).map(([kind, message]) => [
+      `${kind} message`,
+      JSON.stringify({ ...validBody, message }),
+    ]),
+    ...[0, -1, 1.5, true, null, [1], "", "1e2", "2147483648"].map(
+      (philosopherId) => [
+        `invalid ID ${JSON.stringify(philosopherId)}`,
+        JSON.stringify({ ...validBody, philosopherId }),
+      ],
+    ),
+  ])("returns 400 for %s before lookup or reservation", async (_, body) => {
+    const { POST } = await import("../route");
+    const response = await POST(request(body));
+    expect(response.status).toBe(400);
+    expect(prismaMock.philosophers.findFirst).not.toHaveBeenCalled();
+    expect(prismaMock.$transaction).not.toHaveBeenCalled();
+    expect(openAiCreateMock).not.toHaveBeenCalled();
+  });
+
+  it("rejects unknown philosophers without reserving a slot", async () => {
+    const { POST } = await import("../route");
+    prismaMock.philosophers.findFirst.mockResolvedValueOnce(null);
+    const body = JSON.stringify({ ...validBody, philosopherId: 99 });
+    const response = await POST(request(body));
+    expect(response.status).toBe(404);
+    expect(prismaMock.$transaction).not.toHaveBeenCalled();
+    expect(openAiCreateMock).not.toHaveBeenCalled();
+  });
+
+  it("accepts a numeric ID and a message at the length limit", async () => {
+    const { POST } = await import("../route");
+    const body = JSON.stringify({ philosopherId: 2, message: "a".repeat(4000) });
+    const response = await POST(request(body));
+    expect(await response.text()).toBe("It is 24.");
+  });
+
   it("reserves a slot before streaming and commits the same message with the reply", async () => {
     const { POST } = await import("../route");
-    const req = request();
+    const req = request(
+      JSON.stringify({ ...validBody, message: "  Now add 20 into it  " }),
+    );
     const res = await POST(req);
-    await res.text();
+    expect(await res.text()).toBe("It is 24.");
+    expect(prismaMock.$transaction).toHaveBeenNthCalledWith(
+      1,
+      expect.any(Function),
+      { isolationLevel: "ReadCommitted" },
+    );
+    expect(prismaMock.chats.findFirst).toHaveBeenCalledWith({
+      where: { user_id: 4, philosopher_id: 1 },
+      select: { id: true },
+    });
 
     expect(prismaMock.$queryRaw.mock.calls[0][0].join("?")).toMatch(
       /FROM users WHERE idusers = .*FOR UPDATE/,
@@ -132,10 +192,10 @@ describe("POST /api/chat", () => {
         ],
       }),
     );
-    expect(prismaMock.$transaction).toHaveBeenCalledWith([
-      expect.any(Promise),
-      expect.any(Promise),
-    ]);
+    const writes = prismaMock.$transaction.mock.calls[1][0];
+    expect(writes).toHaveLength(2);
+    expect(writes[0]).toBe(prismaMock.chatmessages.update.mock.results[0].value);
+    expect(writes[1]).toBe(prismaMock.chatmessages.create.mock.results[1].value);
     expect(prismaMock.chatmessages.create).toHaveBeenLastCalledWith({
       data: {
         chat_id: 15,
