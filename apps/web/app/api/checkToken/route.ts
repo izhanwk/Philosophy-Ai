@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import jwt, { JwtPayload } from "jsonwebtoken";
-import { getToken } from "next-auth/jwt";
+import jwt from "jsonwebtoken";
 import { readAccessToken } from "@/lib/authCookies";
 
 export async function POST(req: NextRequest) {
@@ -14,20 +13,13 @@ export async function POST(req: NextRequest) {
   const jwtSecret = process.env.JWT_SECRET;
   if (token && jwtSecret) {
     try {
-      const decoded = jwt.verify(token, jwtSecret) as JwtPayload;
-      if (decoded?.email) {
-        return NextResponse.json({ message: decoded.email }, { status: 200 });
+      const decoded = jwt.verify(token, jwtSecret);
+      const email = typeof decoded === "string" ? undefined : decoded.email;
+      if (typeof email === "string" && email) {
+        return NextResponse.json({ message: email }, { status: 200 });
       }
     } catch {
-      // fall back to NextAuth token check below
-    }
-  }
-
-  const nextAuthSecret = process.env.AUTH_SECRET ?? process.env.NEXTAUTH_SECRET;
-  if (nextAuthSecret) {
-    const session = await getToken({ req, secret: nextAuthSecret });
-    if (session?.email) {
-      return NextResponse.json({ message: session.email }, { status: 200 });
+      // Invalid or expired access token.
     }
   }
 
